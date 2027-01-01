@@ -58,6 +58,7 @@ body{font-family:'Roboto',sans-serif;background:#000;overflow:hidden;height:100v
 <div class="text-row"><span class="label">Dự Đoán : </span><span id="prediction-text" class="val">Đang quét...</span></div>
 <div class="text-row"><span class="label">Tỉ lệ : </span><span id="rate-text" class="val">--%</span></div>
 <div class="text-row"><span class="label">Vốn nên : </span><span id="capital-text" class="val">--</span></div>
+<div class="text-row"><span class="label">Não AI : </span><span id="brain-text" class="val">Đang học...</span></div>
 </div>
 <div id="waiting-row" class="text-row" style="display:none"><span id="waiting-text" class="val">Đang phân tích</span></div>
 <div class="sample-line" id="sample-text">Mẫu: -- phiên</div>
@@ -168,63 +169,117 @@ function runDetectors(hist){
   return out;
 }
 
-/* ================== MODEL: học tỉ lệ thật từ lịch sử ================== */
-const SHRINK=8;          // co về 50% khi mẫu ít
-const WARMUP=16;         // số phiên tối thiểu để bắt đầu chấm
-const CAP=0.65;          // trần tỉ lệ, không hứa 70-80%
+/* ================== NÃO AI: học online từ kết quả thật ================== */
+const WARMUP=16;          // phiên tối thiểu trước khi bắt đầu chấm
+const CAP=0.65;           // trần tỉ lệ, không hứa 70-80%
+const NF=13;              // số đặc trưng
+const BRAIN_KEY='tx_brain_v3';
+const TRAIN_WINDOW=450;   // mỗi vòng học tối đa 450 phiên gần nhất
+const DETECT_WINDOW=120;  // cửa sổ đưa vào bộ dò cầu
 
-function shrunkAcc(s){
-  const hit=s?s.hit:0, n=s?s.n:0;
-  return (hit + SHRINK*0.5)/(n + SHRINK);
-}
+const sgn=c=>c==='T'?1:-1;
 
-function predictFrom(fired, hist, stats){
+function extractFeatures(hist,stats){
   const n=hist.length;
-  const tCount=hist.reduce((a,x)=>a+(x==='T'?1:0),0);
-  const p0=(tCount+5)/(n+10);                 // tần suất nền (Beta shrunk)
-  let logit=0,total=0,bestT=null,bestX=null;
-  for(const f of fired){
-    const s=stats[f.name];
-    const acc=shrunkAcc(s);
-    const nEff=Math.min(1,(s?s.n:0)/20);     // mẫu <20 thì giảm trọng số
-    const w=(acc-0.5)*2*nEff;
+  const X=new Array(NF).fill(0);
+  if(n<6)return {X,top:null};
+  X[0]=1;                                                                    // bias
+  const freq=k=>{const w=hist.slice(-k);let s=0;for(const c of w)s+=sgn(c);return w.length?s/w.length:0;};
+  X[1]=freq(8); X[2]=freq(24); X[3]=freq(60);
+  const lag=k=>{const w=hist.slice(-48);let s=0,m=0;for(let i=k;i<w.length;i++){s+=sgn(w[i])*sgn(w[i-k]);m++;}return m?s/m:0;};
+  X[4]=lag(1); X[5]=lag(2); X[6]=lag(3);
+  let L=1;for(let i=n-2;i>=0;i--){if(hist[i]===hist[n-1])L++;else break;}
+  X[7]=sgn(hist[n-1])*Math.min(1,L/4);                                        // bệt (streak)
+  {const w=hist.slice(-8);let s=0,t=0;w.forEach((c,i)=>{s+=sgn(c)*(i+1);t+=(i+1);});X[8]=t?s/t:0;}   // momentum
+  {const w=hist.slice(-12);let s=0,m=0;for(let i=1;i<w.length;i++){s+=(w[i]!==w[i-1]?1:-1);m++;}X[9]=m?s/m:0;} // nhịp đảo
+  {let a=0,b=0;const last=hist[n-1];for(let i=0;i<n-1;i++){if(hist[i]===last){hist[i+1]==='T'?a++:b++;}}X[10]=(a+b)?(a-b)/(a+b):0;} // Markov 1
+  {const key=hist[n-2]+hist[n-1];let a=0,b=0;for(let i=0;i<n-2;i++){if(hist[i]+hist[i+1]===key){hist[i+2]==='T'?a++:b++;}}X[11]=(a+b)?(a-b)/(a+b):0;} // Markov 2
+  let vote=0,top=null,topAbs=0;
+  for(const d of runDetectors(hist)){
+    const st=stats[d.name]||{hit:0,n:0};
+    const acc=(st.hit+4)/(st.n+8);          // co về 50% khi ít mẫu
+    const conf=Math.min(1,st.n/25);
+    const w=(acc-0.5)*2*conf;
     if(w<=0)continue;
-    total+=w;
-    logit += (f.pred==='T'? w : -w);
-    const slot=f.pred==='T'?bestT:bestX;
-    if(!slot||w>slot.w){const rec={w,name:f.name};if(f.pred==='T')bestT=rec;else bestX=rec;}
+    const v=(d.pred==='T'?1:-1)*w;
+    vote+=v;
+    if(Math.abs(v)>topAbs){topAbs=Math.abs(v);top={name:d.name,src:v>0?'T':'X'};}
   }
-  if(total<=0){
-    const pred=p0>=0.5?'T':'X';
-    return {pred,prob:Math.min(CAP,Math.max(p0,1-p0)),cau:'Nền',weight:0};
-  }
-  const scaled=2.2*logit/Math.max(1,Math.sqrt(fired.length));
-  let pT=1/(1+Math.exp(-scaled));
-  pT=0.5*pT+0.5*p0;                          // trộn với tần suất nền
-  const pred=pT>=0.5?'T':'X';
-  let prob=Math.max(pT,1-pT);
-  if(prob>CAP)prob=CAP;
-  const best=pred==='T'?bestT:bestX;
-  return {pred,prob,cau:best?best.name:'Nền',weight:total};
+  X[12]=Math.tanh(vote);                                                    // tổng phiếu bộ dò cầu
+  return {X,top};
 }
 
-function backtest(results){
-  const stats={};
-  let hit=0,n=0;
-  for(let i=WARMUP;i<results.length;i++){
-    const hist=results.slice(0,i);
-    const fired=runDetectors(hist);
-    const actual=results[i];
-    for(const f of fired){
-      const s=stats[f.name]||(stats[f.name]={hit:0,n:0});
-      s.n++;
-      if(f.pred===actual)s.hit++;
-    }
-    const p=predictFrom(fired,hist,stats);
-    n++;
-    if(p.pred===actual)hit++;
+function updateDetectorStats(hist,actual,stats){
+  for(const d of runDetectors(hist)){
+    const st=stats[d.name]||(stats[d.name]={hit:0,n:0});
+    st.n++; if(d.pred===actual)st.hit++;
   }
-  return {stats,hit,n};
+}
+
+function freshBrain(){return {w:new Array(NF).fill(0),stats:{},eval:{hit:0,n:0},lastId:null,total:0};}
+function loadBrain(){try{const b=JSON.parse(localStorage.getItem(BRAIN_KEY)||'null');if(b&&Array.isArray(b.w)&&b.w.length===NF&&b.eval&&b.stats)return b;}catch(e){}return null;}
+function saveBrain(b){try{localStorage.setItem(BRAIN_KEY,JSON.stringify(b));}catch(e){}}
+function sig(z){return z>6?0.9975:z<-6?0.0025:1/(1+Math.exp(-z));}
+function brainScore(w,X){let z=0;for(let i=0;i<NF;i++)z+=w[i]*X[i];return sig(z);}
+
+function brainLearn(b,X,actual){
+  const p=brainScore(b.w,X), y=actual==='T'?1:0;
+  const err=y-p;
+  const lr=0.06/Math.sqrt(1+b.eval.n/250);   // học nhanh lúc đầu, chậm dần khi đã khôn
+  for(let i=0;i<NF;i++){
+    let w=b.w[i]+lr*err*X[i]-0.003*b.w[i];
+    if(w>2.5)w=2.5; else if(w<-2.5)w=-2.5;
+    b.w[i]=w;
+  }
+}
+
+/* học tiếp từ kết quả mới, lưu lại để lần sau khôn hơn */
+function syncBrain(seq){
+  if(seq.length<WARMUP+2)return null;
+  const work=seq.length>TRAIN_WINDOW?seq.slice(-TRAIN_WINDOW):seq;
+  let b=loadBrain()||freshBrain();
+  let start=-1;
+  if(b.lastId!=null){const idx=work.findIndex(x=>x.id===b.lastId);if(idx>=0)start=idx+1;}
+  if(start<0){b=freshBrain();start=Math.min(WARMUP,work.length-1);}
+  for(let i=start;i<work.length;i++){
+    const hist=work.slice(Math.max(0,i-DETECT_WINDOW),i).map(x=>x.r);
+    if(hist.length>=6){
+      const {X}=extractFeatures(hist,b.stats);
+      const p=brainScore(b.w,X);
+      if(p>0.5||p<0.5){
+        b.eval.n++;
+        if((p>=0.5?'T':'X')===work[i].r)b.eval.hit++;
+      }
+      brainLearn(b,X,work[i].r);
+      updateDetectorStats(hist,work[i].r,b.stats);
+      b.total++;
+    }
+    b.lastId=work[i].id;
+  }
+  saveBrain(b);
+  return b;
+}
+
+function brainCalibrate(p,b){
+  const n=b.eval.n, acc=n?b.eval.hit/n:0.5;
+  const skill=Math.max(0,(acc-0.5)*2);
+  const factor=Math.min(1,skill/0.08);       // phải thắng rõ trên thực tế mới dám nâng tỉ lệ
+  const sampleK=Math.min(1,n/60);
+  return Math.min(CAP,Math.max(0.5,0.5+Math.abs(p-0.5)*factor*sampleK));
+}
+
+function brainPredict(seq){
+  const b=syncBrain(seq);
+  if(!b)return null;
+  const hist=seq.slice(-DETECT_WINDOW).map(x=>x.r);
+  const {X,top}=extractFeatures(hist,b.stats);
+  const p=brainScore(b.w,X);
+  let pred=p>=0.5?'T':'X';
+  if(p===0.5){const f=hist.slice(-24);let s=0;for(const c of f)s+=sgn(c);pred=s>=0?'T':'X';}
+  const prob=brainCalibrate(p,b);
+  let cau='Não AI';
+  if(top&&top.src===pred)cau='Não AI + '+top.name;
+  return {pred,prob,cau,b};
 }
 
 /* ================== VỐN (Kelly 1/4, trần 3%) ================== */
@@ -257,7 +312,7 @@ function buildSequence(list){
 }
 
 /* ================== UI ================== */
-const sessionEl=document.getElementById('session-id'),predictEl=document.getElementById('prediction-text'),rateEl=document.getElementById('rate-text'),capEl=document.getElementById('capital-text'),infoRows=document.getElementById('info-rows'),waitingRow=document.getElementById('waiting-row'),waitingTxt=document.getElementById('waiting-text'),sampleEl=document.getElementById('sample-text');
+const sessionEl=document.getElementById('session-id'),predictEl=document.getElementById('prediction-text'),rateEl=document.getElementById('rate-text'),capEl=document.getElementById('capital-text'),infoRows=document.getElementById('info-rows'),waitingRow=document.getElementById('waiting-row'),waitingTxt=document.getElementById('waiting-text'),sampleEl=document.getElementById('sample-text'),brainEl=document.getElementById('brain-text');
 let lastSessionId=null,pendingPred=null,revealTimer=null,dotTimer=null,isWaiting=false;
 
 function showWaiting(){
@@ -267,7 +322,7 @@ function showWaiting(){
   dotTimer=setInterval(()=>{d=(d+1)%4;waitingTxt.textContent='Đang phân tích'+'.'.repeat(d);},420);
 }
 
-function revealPrediction(p,sessId,sampleTxt){
+function revealPrediction(p,sessId,sampleTxt,brainTxt){
   isWaiting=false;
   if(dotTimer){clearInterval(dotTimer);dotTimer=null;}
   waitingRow.style.display='none';infoRows.style.display='block';
@@ -279,6 +334,7 @@ function revealPrediction(p,sessId,sampleTxt){
   const cap=capitalPct(p.prob);
   capEl.textContent=cap>0?cap.toFixed(1)+'%':'0% (bỏ)';
   sampleEl.textContent=sampleTxt;
+  brainEl.textContent=brainTxt||'--';
 }
 
 const API_URL='https://wtxmd52.tele68.com/v1/txmd5/sessions';
@@ -297,20 +353,19 @@ async function updateRobot(){
 
     const seq=buildSequence(data.list);
     if(seq.length<WARMUP+4)return;
-    const results=seq.map(x=>x.r);
 
-    const bt=backtest(results);
-    const fired=runDetectors(results);
-    const p=predictFrom(fired,results,bt.stats);
+    const br=brainPredict(seq);
+    if(!br)return;
 
-    const accTxt=bt.n?`Đoán đúng ${bt.hit}/${bt.n} (${Math.round(100*bt.hit/bt.n)}%)`:'chưa đủ mẫu';
-    const sampleTxt=`Mẫu ${results.length} phiên · ${accTxt}`;
+    const acc=br.b.eval.n?Math.round(100*br.b.eval.hit/br.b.eval.n):0;
+    const brainTxt=`học ${br.b.total} phiên · đúng ${acc}% (${br.b.eval.hit}/${br.b.eval.n})`;
+    const sampleTxt=`Mẫu ${seq.length} phiên · tự học tiếp sau mỗi phiên`;
 
     lastSessionId=nextSessId;
-    pendingPred={p,sessId:nextSessId,sampleTxt};
+    pendingPred={p:br,sessId:nextSessId,sampleTxt,brainTxt};
     if(revealTimer){clearTimeout(revealTimer);revealTimer=null;}
     showWaiting();
-    revealTimer=setTimeout(()=>revealPrediction(pendingPred.p,pendingPred.sessId,pendingPred.sampleTxt),1200);
+    revealTimer=setTimeout(()=>revealPrediction(pendingPred.p,pendingPred.sessId,pendingPred.sampleTxt,pendingPred.brainTxt),1200);
   }catch(e){
     if(!isWaiting&&!lastSessionId){predictEl.className='val';predictEl.textContent='Lỗi kết nối';}
   }
