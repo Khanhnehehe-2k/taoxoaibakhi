@@ -4,22 +4,123 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>KHANH</title>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;user-select:none}
 body{font-family:'Roboto',sans-serif;background:#000;overflow:hidden;height:100vh}
 #game-frame{width:100vw;height:100vh;border:none;position:fixed;top:0;left:0;z-index:1;display:none}
-#zukan-root{position:fixed;top:100px;left:20px;z-index:9999999;display:none;align-items:center;touch-action:none;cursor:move}
-.robot-icon{width:105px;height:auto;margin-right:-15px;z-index:10;filter:drop-shadow(0 0 5px rgba(255,255,255,.2))}
-.frosted-panel{background:rgba(255,255,255,.15);backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px) saturate(150%);border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:12px 22px 12px 26px;box-shadow:0 8px 32px rgba(0,0,0,.3);min-width:230px}
-.text-row{color:#fff;font-size:17px;line-height:1.5;font-weight:500;text-shadow:1px 1px 2px rgba(0,0,0,.3)}
-.label{opacity:.9}
-.val{font-weight:700}
-.pred-tai{color:#ff4d4d!important}
-.pred-xiu{color:#4dff88!important}
-.reveal-anim{animation:revealPop .45s cubic-bezier(.175,.885,.32,1.275) both}
-@keyframes revealPop{0%{opacity:0;transform:scale(.7)}100%{opacity:1;transform:scale(1)}}
-.sample-line{margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.18);font-size:11.5px;line-height:1.45;color:rgba(255,255,255,.72);text-shadow:1px 1px 2px rgba(0,0,0,.3)}
+
+/* ===== BẢNG MENU DỰ ĐOÁN ===== */
+#zukan-root{
+  position:fixed;top:100px;left:20px;z-index:9999999;
+  display:none;align-items:flex-end;gap:10px;
+  touch-action:none;cursor:move;
+  transition:filter .25s;
+}
+#zukan-root:active{filter:brightness(1.08)}
+
+.robot-icon{
+  width:96px;height:auto;flex-shrink:0;
+  filter:drop-shadow(0 6px 14px rgba(0,0,0,.45));
+  animation:float 3.2s ease-in-out infinite;
+}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+
+.frosted-panel{
+  position:relative;
+  background:linear-gradient(160deg,rgba(255,255,255,.18),rgba(255,255,255,.08));
+  backdrop-filter:blur(16px) saturate(160%);
+  -webkit-backdrop-filter:blur(16px) saturate(160%);
+  border:1px solid rgba(255,255,255,.28);
+  border-radius:22px;
+  padding:14px 20px 12px;
+  min-width:250px;
+  box-shadow:
+    0 10px 40px rgba(0,0,0,.45),
+    inset 0 1px 0 rgba(255,255,255,.35);
+  overflow:hidden;
+}
+.frosted-panel::before{
+  content:"";position:absolute;inset:0;
+  background:radial-gradient(120% 80% at 0% 0%,rgba(0,242,255,.18),transparent 60%);
+  pointer-events:none;
+}
+.frosted-panel::after{
+  content:"";position:absolute;inset:0;
+  background:radial-gradient(120% 80% at 100% 100%,rgba(255,0,224,.14),transparent 60%);
+  pointer-events:none;
+}
+
+.panel-head{
+  display:flex;align-items:center;gap:8px;
+  margin-bottom:10px;padding-bottom:8px;
+  border-bottom:1px solid rgba(255,255,255,.16);
+  position:relative;z-index:1;
+}
+.panel-head .dot{
+  width:8px;height:8px;border-radius:50%;
+  background:#00f2ff;
+  box-shadow:0 0 10px #00f2ff;
+  animation:pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
+.panel-head .title{
+  font-size:11px;letter-spacing:2px;font-weight:700;
+  color:rgba(255,255,255,.85);text-transform:uppercase;
+}
+
+.text-row{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:12px;color:#fff;font-size:14px;line-height:1.6;
+  font-weight:500;text-shadow:0 1px 2px rgba(0,0,0,.35);
+  position:relative;z-index:1;
+}
+.text-row + .text-row{margin-top:2px}
+.label{opacity:.72;font-size:12.5px;letter-spacing:.3px}
+.val{font-weight:700;letter-spacing:.3px}
+
+.pred-row{
+  margin-top:10px;padding:10px 12px;
+  border-radius:14px;
+  background:rgba(0,0,0,.22);
+  border:1px solid rgba(255,255,255,.12);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  position:relative;z-index:1;
+}
+.pred-row .pred-main{font-size:18px;font-weight:800;letter-spacing:.5px}
+.pred-row .pred-rate{
+  font-size:14px;font-weight:700;padding:3px 10px;
+  border-radius:999px;background:rgba(255,255,255,.12);
+  white-space:nowrap;
+}
+
+.pred-tai{color:#ff5470!important;text-shadow:0 0 12px rgba(255,84,112,.55)}
+.pred-xiu{color:#3ee88a!important;text-shadow:0 0 12px rgba(62,232,138,.55)}
+
+.reveal-anim{animation:revealPop .5s cubic-bezier(.175,.885,.32,1.275) both}
+@keyframes revealPop{
+  0%{opacity:0;transform:scale(.75) translateY(4px)}
+  100%{opacity:1;transform:scale(1) translateY(0)}
+}
+
+.sample-line{
+  margin-top:10px;padding-top:8px;
+  border-top:1px dashed rgba(255,255,255,.2);
+  font-size:11px;line-height:1.45;
+  color:rgba(255,255,255,.68);
+  text-shadow:0 1px 2px rgba(0,0,0,.3);
+  position:relative;z-index:1;
+}
+
+#waiting-row{
+  margin-top:8px;padding:8px 12px;
+  border-radius:12px;background:rgba(0,242,255,.1);
+  border:1px solid rgba(0,242,255,.25);
+  font-size:13px;color:#8ff6ff;font-weight:600;
+  position:relative;z-index:1;
+}
+
+/* ===== GATE ===== */
 #gate{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#1a1a2e,#000);padding:20px;overflow:auto}
 .gate-wrap{display:grid;grid-template-columns:1fr;gap:20px;width:min(95vw,960px)}
 @media(min-width:900px){.gate-wrap{grid-template-columns:1fr 1fr;align-items:start}}
@@ -51,18 +152,38 @@ body{font-family:'Roboto',sans-serif;background:#000;overflow:hidden;height:100v
 <iframe id="game-frame" src="https://play.lc79.bet/"></iframe>
 
 <div id="zukan-root">
-<img src="https://files.catbox.moe/u9pf9n.gif" class="robot-icon" alt="Bot">
-<div class="frosted-panel">
-<div id="info-rows">
-<div class="text-row"><span class="label">#phiên : </span><span id="session-id" class="val">-------</span></div>
-<div class="text-row"><span class="label">Dự Đoán : </span><span id="prediction-text" class="val">Đang quét...</span></div>
-<div class="text-row"><span class="label">Tỉ lệ : </span><span id="rate-text" class="val">--%</span></div>
-<div class="text-row"><span class="label">Vốn nên : </span><span id="capital-text" class="val">--</span></div>
-<div class="text-row"><span class="label">Não AI : </span><span id="brain-text" class="val">Đang học...</span></div>
-</div>
-<div id="waiting-row" class="text-row" style="display:none"><span id="waiting-text" class="val">Đang phân tích</span></div>
-<div class="sample-line" id="sample-text">Mẫu: -- phiên</div>
-</div>
+  <img src="https://files.catbox.moe/u9pf9n.gif" class="robot-icon" alt="Bot">
+  <div class="frosted-panel">
+    <div class="panel-head">
+      <span class="dot"></span>
+      <span class="title">KHANH AI · Dự Đoán</span>
+    </div>
+
+    <div id="info-rows">
+      <div class="text-row">
+        <span class="label">#Phiên</span>
+        <span id="session-id" class="val">-------</span>
+      </div>
+      <div class="pred-row">
+        <span id="prediction-text" class="val pred-main">Đang quét...</span>
+        <span id="rate-text" class="val pred-rate">--%</span>
+      </div>
+      <div class="text-row">
+        <span class="label">Vốn nên</span>
+        <span id="capital-text" class="val">--</span>
+      </div>
+      <div class="text-row">
+        <span class="label">Não AI</span>
+        <span id="brain-text" class="val">Đang học...</span>
+      </div>
+    </div>
+
+    <div id="waiting-row" style="display:none">
+      <span id="waiting-text" class="val">Đang phân tích</span>
+    </div>
+
+    <div class="sample-line" id="sample-text">Mẫu: -- phiên</div>
+  </div>
 </div>
 
 <div id="gate">
@@ -170,12 +291,12 @@ function runDetectors(hist){
 }
 
 /* ================== NÃO AI: học online từ kết quả thật ================== */
-const WARMUP=16;          // phiên tối thiểu trước khi bắt đầu chấm
-const CAP=0.65;           // trần tỉ lệ, không hứa 70-80%
-const NF=13;              // số đặc trưng
+const WARMUP=16;
+const CAP=0.65;
+const NF=13;
 const BRAIN_KEY='tx_brain_v3';
-const TRAIN_WINDOW=450;   // mỗi vòng học tối đa 450 phiên gần nhất
-const DETECT_WINDOW=120;  // cửa sổ đưa vào bộ dò cầu
+const TRAIN_WINDOW=450;
+const DETECT_WINDOW=120;
 
 const sgn=c=>c==='T'?1:-1;
 
@@ -183,21 +304,21 @@ function extractFeatures(hist,stats){
   const n=hist.length;
   const X=new Array(NF).fill(0);
   if(n<6)return {X,top:null};
-  X[0]=1;                                                                    // bias
+  X[0]=1;
   const freq=k=>{const w=hist.slice(-k);let s=0;for(const c of w)s+=sgn(c);return w.length?s/w.length:0;};
   X[1]=freq(8); X[2]=freq(24); X[3]=freq(60);
   const lag=k=>{const w=hist.slice(-48);let s=0,m=0;for(let i=k;i<w.length;i++){s+=sgn(w[i])*sgn(w[i-k]);m++;}return m?s/m:0;};
   X[4]=lag(1); X[5]=lag(2); X[6]=lag(3);
   let L=1;for(let i=n-2;i>=0;i--){if(hist[i]===hist[n-1])L++;else break;}
-  X[7]=sgn(hist[n-1])*Math.min(1,L/4);                                        // bệt (streak)
-  {const w=hist.slice(-8);let s=0,t=0;w.forEach((c,i)=>{s+=sgn(c)*(i+1);t+=(i+1);});X[8]=t?s/t:0;}   // momentum
-  {const w=hist.slice(-12);let s=0,m=0;for(let i=1;i<w.length;i++){s+=(w[i]!==w[i-1]?1:-1);m++;}X[9]=m?s/m:0;} // nhịp đảo
-  {let a=0,b=0;const last=hist[n-1];for(let i=0;i<n-1;i++){if(hist[i]===last){hist[i+1]==='T'?a++:b++;}}X[10]=(a+b)?(a-b)/(a+b):0;} // Markov 1
-  {const key=hist[n-2]+hist[n-1];let a=0,b=0;for(let i=0;i<n-2;i++){if(hist[i]+hist[i+1]===key){hist[i+2]==='T'?a++:b++;}}X[11]=(a+b)?(a-b)/(a+b):0;} // Markov 2
+  X[7]=sgn(hist[n-1])*Math.min(1,L/4);
+  {const w=hist.slice(-8);let s=0,t=0;w.forEach((c,i)=>{s+=sgn(c)*(i+1);t+=(i+1);});X[8]=t?s/t:0;}
+  {const w=hist.slice(-12);let s=0,m=0;for(let i=1;i<w.length;i++){s+=(w[i]!==w[i-1]?1:-1);m++;}X[9]=m?s/m:0;}
+  {let a=0,b=0;const last=hist[n-1];for(let i=0;i<n-1;i++){if(hist[i]===last){hist[i+1]==='T'?a++:b++;}}X[10]=(a+b)?(a-b)/(a+b):0;}
+  {const key=hist[n-2]+hist[n-1];let a=0,b=0;for(let i=0;i<n-2;i++){if(hist[i]+hist[i+1]===key){hist[i+2]==='T'?a++:b++;}}X[11]=(a+b)?(a-b)/(a+b):0;}
   let vote=0,top=null,topAbs=0;
   for(const d of runDetectors(hist)){
     const st=stats[d.name]||{hit:0,n:0};
-    const acc=(st.hit+4)/(st.n+8);          // co về 50% khi ít mẫu
+    const acc=(st.hit+4)/(st.n+8);
     const conf=Math.min(1,st.n/25);
     const w=(acc-0.5)*2*conf;
     if(w<=0)continue;
@@ -205,7 +326,7 @@ function extractFeatures(hist,stats){
     vote+=v;
     if(Math.abs(v)>topAbs){topAbs=Math.abs(v);top={name:d.name,src:v>0?'T':'X'};}
   }
-  X[12]=Math.tanh(vote);                                                    // tổng phiếu bộ dò cầu
+  X[12]=Math.tanh(vote);
   return {X,top};
 }
 
@@ -225,7 +346,7 @@ function brainScore(w,X){let z=0;for(let i=0;i<NF;i++)z+=w[i]*X[i];return sig(z)
 function brainLearn(b,X,actual){
   const p=brainScore(b.w,X), y=actual==='T'?1:0;
   const err=y-p;
-  const lr=0.06/Math.sqrt(1+b.eval.n/250);   // học nhanh lúc đầu, chậm dần khi đã khôn
+  const lr=0.06/Math.sqrt(1+b.eval.n/250);
   for(let i=0;i<NF;i++){
     let w=b.w[i]+lr*err*X[i]-0.003*b.w[i];
     if(w>2.5)w=2.5; else if(w<-2.5)w=-2.5;
@@ -233,7 +354,6 @@ function brainLearn(b,X,actual){
   }
 }
 
-/* học tiếp từ kết quả mới, lưu lại để lần sau khôn hơn */
 function syncBrain(seq){
   if(seq.length<WARMUP+2)return null;
   const work=seq.length>TRAIN_WINDOW?seq.slice(-TRAIN_WINDOW):seq;
@@ -263,7 +383,7 @@ function syncBrain(seq){
 function brainCalibrate(p,b){
   const n=b.eval.n, acc=n?b.eval.hit/n:0.5;
   const skill=Math.max(0,(acc-0.5)*2);
-  const factor=Math.min(1,skill/0.08);       // phải thắng rõ trên thực tế mới dám nâng tỉ lệ
+  const factor=Math.min(1,skill/0.08);
   const sampleK=Math.min(1,n/60);
   return Math.min(CAP,Math.max(0.5,0.5+Math.abs(p-0.5)*factor*sampleK));
 }
@@ -289,7 +409,7 @@ function capitalPct(prob){
   return Math.min(3,Math.round(kelly*1000)/10);
 }
 
-/* ================== LỊCH SỬ (localStorage, tối đa 2000 phiên) ================== */
+/* ================== LỊCH SỬ ================== */
 const HIST_KEY='tx_hist_v2';
 function buildSequence(list){
   const map=new Map();
@@ -327,7 +447,7 @@ function revealPrediction(p,sessId,sampleTxt,brainTxt){
   if(dotTimer){clearInterval(dotTimer);dotTimer=null;}
   waitingRow.style.display='none';infoRows.style.display='block';
   sessionEl.textContent=sessId;
-  predictEl.className='val '+(p.pred==='T'?'pred-tai':'pred-xiu');
+  predictEl.className='val pred-main '+(p.pred==='T'?'pred-tai':'pred-xiu');
   predictEl.textContent=(p.pred==='T'?'TÀI':'XỈU')+' · '+p.cau;
   void predictEl.offsetWidth;predictEl.classList.add('reveal-anim');
   rateEl.textContent=Math.round(p.prob*100)+'%';
@@ -367,7 +487,7 @@ async function updateRobot(){
     showWaiting();
     revealTimer=setTimeout(()=>revealPrediction(pendingPred.p,pendingPred.sessId,pendingPred.sampleTxt,pendingPred.brainTxt),1200);
   }catch(e){
-    if(!isWaiting&&!lastSessionId){predictEl.className='val';predictEl.textContent='Lỗi kết nối';}
+    if(!isWaiting&&!lastSessionId){predictEl.className='val pred-main';predictEl.textContent='Lỗi kết nối';}
   }
 }
 
